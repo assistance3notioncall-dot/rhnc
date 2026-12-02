@@ -20,6 +20,8 @@ export type SlipMeta = {
   pay_method?: string; rib_ok?: boolean;
   /** Sortie en cours de mois : date, jours présents et montant retiré au prorata. */
   exit_date?: string | null; days_present?: number; prorata?: number;
+  /** Mois aligné sur la feuille PayrollNC : colonne « Retard / absence » telle quelle. */
+  feuille?: boolean; retard_absence?: string | null;
   /** Plan confirmé : qualité des RDV confirmés (OK ÷ RDV avec verdict) et prime du palier. */
   conf_ok?: number; conf_total?: number; conf_rate?: number; conf_prime?: number;
   /** Chef d'équipe qualif : primes équipe (par agent, mensuelle, challenge journalier). */
@@ -220,8 +222,12 @@ export function PayslipView({ slip, month, onReady }: { slip: Slip; month: strin
       <Box title="Présence" className="mb-5">
         <Strip>
           <Stat label="Jours travaillés" value={wd ? `${q(meta.days_worked)} / ${wd}` : "—"} />
-          <Stat label="Retard cumulé" value={`${q(meta.late_minutes)} min`} />
-          <Stat label="Absence" value={absence} text />
+          {meta.feuille ? (
+            <Stat label="Retard / absence" value={meta.retard_absence || "Aucun"} text />
+          ) : (<>
+            <Stat label="Retard cumulé" value={`${q(meta.late_minutes)} min`} />
+            <Stat label="Absence" value={absence} text />
+          </>)}
           <Stat label="Congés payés" value={`${q(meta.leave_taken)} pris · solde ${q(meta.leave_balance)} j`} text />
         </Strip>
       </Box>
