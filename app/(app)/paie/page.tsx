@@ -51,7 +51,12 @@ const PRESETS: Record<string, { label: string; kind: string; qty?: boolean; flag
   PRIME_QUALITE: { label: "Prime qualité (montant fixé, confirmés)", kind: "info" },
   SANS_DEPASSEMENT: { label: "Pas de prime de dépassement ce mois-ci (agents)", kind: "info", flag: true },
   PRIME_BIENVENUE: { label: "Prime de bienvenue", kind: "gain" },
-  SALAIRE_FIXE: { label: "Salaire fixé pour le mois (agents)", kind: "info" },
+  SALAIRE_FIXE: { label: "Salaire fixé pour le mois", kind: "info" },
+  SANS_PRIME_RDV: { label: "Pas de prime RDV OK ce mois-ci", kind: "info", flag: true },
+  CNSS_BASE: { label: "Salaire déclaré CNSS du mois", kind: "info" },
+  CNSS_PSAL: { label: "Part salariale du mois (montant)", kind: "info" },
+  CNSS_PPAT: { label: "Part patronale du mois (montant)", kind: "info" },
+  HORS_PAIE: { label: "Hors paie ce mois-ci", kind: "info", flag: true },
   ASSIDUITE_FIXE: { label: "Assiduité fixée pour le mois", kind: "info" },
   CHALLENGE_FIXE: { label: "Challenge fixé pour le mois (agents)", kind: "info" },
   PRIME: { label: "Prime & autres (performance)", kind: "gain" },
@@ -65,6 +70,7 @@ export default function Paie() {
   const [periods, setPeriods] = useState<Period[]>([]);
   const [cur, setCur] = useState<Period | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
+  const [syncNote, setSyncNote] = useState<string | null>(null);
   const [slips, setSlips] = useState<Slip[]>([]);
   const [inputs, setInputs] = useState<Input[]>([]);
   const [tab, setTab] = useState("bulletins");
@@ -192,8 +198,24 @@ export default function Paie() {
           </label>
           <div className="ml-auto flex flex-wrap gap-2">
             {canEdit && open && <button className="btn-pri" disabled={busy} onClick={() => run(async () => {
-              const n = must(await supabase.rpc("compute_payroll", { p_period: cur.id })); await loadPeriods(); await loadPeriod(); return n;
-            }, "Paie calculée (absences, retards, challenge et HS inclus)")}>{cur.status === "calculee" ? "Recalculer" : "Calculer la paie"}</button>}
+              // 1. onglet du mois dans la feuille PayrollNC → RH360 s'aligne sur la feuille ; 2. sinon calcul habituel
+              const { data: sync, error: se } = await supabase.functions.invoke("payroll-sheet-sync", { body: { period_id: cur.id } });
+              if (se) {
+                let msg = se.message;
+                try { const b = await (se as { context?: Response }).context?.json(); if (b?.error) msg = b.error; } catch { /* corps illisible */ }
+                throw new Error("Synchronisation avec la feuille impossible : " + msg);
+              }
+              if (sync?.synced) {
+                const miss = (sync.unmatched as string[] | undefined) ?? [];
+                setSyncNote(`Aligné sur l'onglet « ${sync.tab} » de la feuille PayrollNC : ${sync.matched} salarié(s)`
+                  + (sync.working_days ? `, ${sync.working_days} jours de prod` : "")
+                  + (miss.length ? `. Noms non reconnus (à relier) : ${miss.join(", ")}` : "."));
+              } else {
+                must(await supabase.rpc("compute_payroll", { p_period: cur.id }));
+                setSyncNote("Pas d'onglet pour ce mois dans la feuille PayrollNC : calcul RH360 habituel.");
+              }
+              await loadPeriods(); await loadPeriod();
+            }, "Paie recalculée")}>{cur.status === "calculee" ? "Recalculer" : "Calculer la paie"}</button>}
             {canEdit && cur.status === "calculee" && <button className="btn-ok" disabled={busy} onClick={() => confirm("Valider ? Les bulletins seront publiés aux salariés et le mois sera verrouillé.") && run(async () => {
               must(await supabase.rpc("validate_payroll", { p_period: cur.id })); await loadPeriods();
             }, "Paie validée — bulletins publiés")}>Valider & publier</button>}
@@ -213,6 +235,7 @@ export default function Paie() {
           <Kpi label="Espèces" value={dh(metaSum("especes"))} hint={`Challenges + reste en espèces · avances : ${dh(metaSum("advances"))}`} />
           <Kpi label="Coût total employeur" value={dh(sum("employer_cost"))} hint={`${slips.length} bulletin(s)`} />
         </div>
+        {syncNote && <div className="mb-3 rounded-lg bg-pri-l px-3 py-2 text-[13px] text-pri-d">{syncNote} <button className="ml-2 opacity-60 hover:opacity-100" onClick={() => setSyncNote(null)}>✕</button></div>}
         <Tabs value={tab} onChange={setTab} tabs={[{ key: "bulletins", label: "Bulletins" }, { key: "variables", label: `Éléments variables (${inputs.length})` }, { key: "avances", label: "Avances" }]} />
         {tab === "bulletins" && slips.length > 0 && (
           <div className="mb-3"><Tabs value={fGroup} onChange={setFGroup} tabs={[{ key: "tous", label: `Tous (${slips.length})` },
