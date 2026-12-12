@@ -15,14 +15,15 @@ const GROUPS: [string, string][] = [["direction", "Direction"], ["back_office", 
 
 const EMPTY = {
   matricule: "", username: "", first_name: "", last_name: "", role_key: "brute", department_id: "", manager_id: "", job_title: "", hire_date: "",
-  contract_type: "CDI", contract_end: "", trial_end: "", exit_date: "", groupe: "", hors_effectif: false as boolean, cin: "", phone: "", email: "", birth_date: "", family_status: "", children_count: 0, address: "", emergency_contact: "", status: "actif", contract_signed: false as boolean,
+  contract_type: "CDI", contract_end: "", trial_end: "", exit_date: "", validation_date: "", groupe: "", hors_effectif: false as boolean, cin: "", phone: "", email: "", birth_date: "", family_status: "", children_count: 0, address: "", emergency_contact: "", status: "actif", contract_signed: false as boolean,
 };
 const COMP = {
   base_salary: 0, transport_allowance: 0, meal_allowance: 0, attendance_bonus: 0, cnss_number: "", rib: "", bank_name: "",
   cnss_mode: "plafonne", cnss_base: 6000 as number | string, ir_applies: false, in_payroll: true, pay_method: "",
   pay_plan: "", cnf_codes: "" as string | string[], rdv_prime: true, rdv_prime_paid: false, cnss_employee_fixed: "" as number | string,
+  cnss_declared: false as boolean,
 };
-const COMP_COLS = "transport_allowance,meal_allowance,attendance_bonus,cnss_number,rib,bank_name,cnss_mode,cnss_base,ir_applies,in_payroll,pay_method,pay_plan,cnf_codes,rdv_prime,rdv_prime_paid,cnss_employee_fixed";
+const COMP_COLS = "transport_allowance,meal_allowance,attendance_bonus,cnss_number,rib,bank_name,cnss_mode,cnss_base,ir_applies,in_payroll,pay_method,pay_plan,cnf_codes,rdv_prime,rdv_prime_paid,cnss_employee_fixed,cnss_declared";
 // Responsables possibles selon le groupe : agents → Monim (abdel) ou Kawtar ; back office / entretien → Amal ; direction → Monim ou Amal
 const RESP_BY_GROUP: Record<string, string[]> = { agents: ["abdel", "kawtar"], back_office: ["amal"], extra: ["amal"], direction: ["abdel", "amal"] };
 const CNSS_MODES: [string, string][] = [
@@ -61,7 +62,7 @@ export function FicheModal({ id, salary, roles, depts, people, onClose, onDone }
       if (!f.exit_date && f.status === "sorti") throw new Error("Indiquez la date de sortie.");
       const comp = { transport_allowance: Number(c.transport_allowance) || 0, meal_allowance: Number(c.meal_allowance) || 0, attendance_bonus: Number(c.attendance_bonus) || 0, cnss_number: nn(c.cnss_number), rib: nn(c.rib), bank_name: nn(String(c.bank_name ?? "").trim()),
         cnss_mode: c.cnss_mode || "plafonne", cnss_base: c.cnss_base === "" ? null : Number(c.cnss_base), ir_applies: !!c.ir_applies, in_payroll: !!c.in_payroll, pay_method: nn(c.pay_method),
-        pay_plan: nn(c.pay_plan), rdv_prime: !!c.rdv_prime, rdv_prime_paid: !!c.rdv_prime_paid, cnss_employee_fixed: c.cnss_employee_fixed === "" || c.cnss_employee_fixed == null ? null : Number(c.cnss_employee_fixed), cnf_codes: (Array.isArray(c.cnf_codes) ? c.cnf_codes : String(c.cnf_codes).split(/[\s,;]+/)).map((x) => x.trim().toUpperCase()).filter(Boolean) };
+        pay_plan: nn(c.pay_plan), cnss_declared: !!c.cnss_declared, rdv_prime: !!c.rdv_prime, rdv_prime_paid: !!c.rdv_prime_paid, cnss_employee_fixed: c.cnss_employee_fixed === "" || c.cnss_employee_fixed == null ? null : Number(c.cnss_employee_fixed), cnf_codes: (Array.isArray(c.cnf_codes) ? c.cnf_codes : String(c.cnf_codes).split(/[\s,;]+/)).map((x) => x.trim().toUpperCase()).filter(Boolean) };
       if (id) {
         if (!row.email) delete row.email; // ne jamais vider l'e-mail de connexion
         must(await supabase.from("profiles").update(row).eq("id", id));
@@ -93,14 +94,15 @@ export function FicheModal({ id, salary, roles, depts, people, onClose, onDone }
             && (!allowedResp || allowedResp.includes(p.username ?? "") || p.id === f.manager_id))
             .map((p) => <option key={p.id} value={p.id}>{fullName(p)}{p.username === "abdel" ? " (Monim)" : ""}</option>)}</select></Field>
         <Field label="Poste"><input className="inp" value={f.job_title} placeholder="intitulé réel du poste" onChange={set("job_title")} /></Field>
-        <Field label="Statut"><select className="inp" value={f.status} onChange={set("status")}><option value="actif">Actif</option><option value="suspendu">Suspendu</option><option value="sorti">Sorti</option></select></Field>
+        <Field label="Statut"><select className="inp" value={f.status} onChange={set("status")}><option value="actif">Actif</option><option value="inactif">Inactif</option><option value="suspendu">Suspendu</option><option value="sorti">Sorti</option></select></Field>
         {isSuper && <label className="mb-3 flex items-center gap-2 self-end text-[13px]" title="Compte d'accès uniquement (direction, admin, RH) : retiré de la liste des salariés et de la paie">
           <input type="checkbox" checked={!!f.hors_effectif} onChange={set("hors_effectif")} /> Hors effectif (pas de fiche salarié ni de paie)</label>}
       </div>
       <h3 className="mb-2 mt-2">Contrat</h3>
       <div className="grid gap-x-3 sm:grid-cols-4">
         <Field label="Type"><select className="inp" value={f.contract_type} onChange={set("contract_type")}>{["CDI", "CDD", "ANAPEC", "stage", "interim"].map((x) => <option key={x}>{x}</option>)}</select></Field>
-        <Field label="Embauche"><input type="date" className="inp" value={f.hire_date} onChange={set("hire_date")} /></Field>
+        <Field label="Embauche (date de rentrée)"><input type="date" className="inp" value={f.hire_date} onChange={set("hire_date")} /></Field>
+        <Field label="Date de validation"><input type="date" className="inp" value={f.validation_date} onChange={set("validation_date")} /></Field>
         <Field label="Fin d'essai"><input type="date" className="inp" value={f.trial_end} onChange={set("trial_end")} /></Field>
         <Field label="Fin de contrat"><input type="date" className="inp" value={f.contract_end} onChange={set("contract_end")} /></Field>
         <Field label="Date de sortie"><input type="date" className="inp" value={f.exit_date} onChange={set("exit_date")} /></Field>
@@ -127,6 +129,8 @@ export function FicheModal({ id, salary, roles, depts, people, onClose, onDone }
         <Field label="Indemnité transport"><input type="number" className="inp" value={c.transport_allowance} onChange={setc("transport_allowance")} /></Field>
         <Field label="Indemnité panier"><input type="number" className="inp" value={c.meal_allowance} onChange={setc("meal_allowance")} /></Field>
         <Field label="N° CNSS"><input className="inp" value={c.cnss_number} onChange={setc("cnss_number")} /></Field>
+        <Field label="CNSS déclarée"><select className="inp" value={c.cnss_declared ? "oui" : "non"} onChange={(e) => setC({ ...c, cnss_declared: e.target.value === "oui" })}>
+          <option value="oui">Oui</option><option value="non">Non</option></select></Field>
         <Field label="RIB"><input className="inp" value={c.rib} onChange={setc("rib")} /></Field>
         <Field label="Banque"><BankSelect value={String(c.bank_name ?? "")} onChange={(v) => setC({ ...c, bank_name: v })} /></Field>
       </div>
