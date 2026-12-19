@@ -29,7 +29,7 @@ export default function Salaries() {
   const [q, setQ] = useState("");
   const [fRole, setFRole] = useState("");
   const [fAcc, setFAcc] = useState("tous");
-  // Inactifs : restent dans le tableau ; filtre Tous / Non inactifs / Inactifs
+  // Inactifs : restent dans le tableau ; filtre Tous / Actifs (non inactifs) / Inactifs
   const [fInact, setFInact] = useState("tous");
   // Sortis (date de sortie passée ou statut « sorti ») : masqués de la liste active, consultables en historique
   const [showOut, setShowOut] = useState(false);
@@ -75,7 +75,7 @@ export default function Salaries() {
     (fInact === "tous" || (fInact === "inactifs" ? r.status === "inactif" : r.status !== "inactif")),
   ).sort((a, b) => groupRank(groups[a.id]) - groupRank(groups[b.id]) || rank(a) - rank(b)), [rows, q, fRole, fAcc, fInact, showOut, showHors, hors, isOut, groups, fGroup]);
   const groupCount = (g: string) => rows.filter((r) => !isOut(r) && groups[r.id] === g).length;
-  const cols = canEdit ? 11 : 10;
+  const cols = canEdit ? 12 : 11;
   const roleColor = (k: string | null) => roles.find((r) => r.key === k)?.color ?? "#64748b";
   const withoutAccess = shown.filter((r) => r.account_status === "sans_compte" && r.status === "actif");
 
@@ -108,6 +108,15 @@ export default function Salaries() {
       must(await supabase.rpc("delete_employee", { p_profile: r.id })); await load();
     }, `${name} a été supprimé(e)`);
   }
+  // Statut Actif / Inactif depuis le tableau (fonction set_employee_status : ne touche pas au salaire)
+  async function setStatus(r: Row, v: string) {
+    if (v === r.status) return;
+    if (v === "inactif" && !confirm(`Passer ${fullName(r)} en Inactif ? Il ne pourra plus se connecter au site.`)) return;
+    await run(async () => {
+      must(await supabase.rpc("set_employee_status", { p_profile: r.id, p_status: v }));
+      setRows((x) => x.map((y) => (y.id === r.id ? { ...y, status: v } : y)));
+    }, v === "actif" ? "Statut : Actif" : "Statut : Inactif");
+  }
   async function setBlocked(r: Row, block: boolean) {
     // Bloquer = fiche « bloquée » + compte banni + déconnexion immédiate (fonction set_account_blocked)
     await run(async () => { must(await supabase.rpc("set_account_blocked", { p_profile: r.id, p_block: block })); await load(); }, block ? "Accès bloqué — la personne est déconnectée" : "Accès débloqué");
@@ -132,7 +141,7 @@ export default function Salaries() {
         </select>
         <Tabs value={fAcc} onChange={setFAcc} tabs={[{ key: "tous", label: "Tous" }, { key: "sans_compte", label: "Sans accès" }, { key: "actif", label: "Accès actif" }, { key: "bloque", label: "Bloqués" }]} />
         <select className="inp w-auto" value={fInact} onChange={(e) => setFInact(e.target.value)} title="Afficher ou non les salariés inactifs">
-          <option value="tous">Tous (avec inactifs)</option><option value="non_inactifs">Non inactifs</option><option value="inactifs">Inactifs seulement</option>
+          <option value="tous">Tous</option><option value="actifs">Actifs</option><option value="inactifs">Inactifs</option>
         </select>
         <button className={`btn btn-sm ${showOut ? "border-pri text-pri-d" : ""}`} onClick={() => { setShowOut(!showOut); setShowHors(false); }}>
           {showOut ? "← Retour aux actifs" : `Historique des sortis (${outCount})`}</button>
@@ -150,7 +159,7 @@ export default function Salaries() {
           <table className="tbl">
             <thead><tr>
               {canEdit && <th className="w-8"><input type="checkbox" checked={sel.length > 0 && sel.length === withoutAccess.length} onChange={(e) => setSel(e.target.checked ? withoutAccess.map((r) => r.id) : [])} /></th>}
-              <th>Mat.</th><th>Nom</th><th>Identifiant</th><th>Rôle</th><th>Section</th><th>Embauche</th><th className="text-right">Salaire base</th><th>Accès</th><th />
+              <th>Mat.</th><th>Nom</th><th>Identifiant</th><th>Rôle</th><th>Section</th><th>Embauche</th><th className="text-right">Salaire base</th><th>Accès</th><th>Statut</th><th />
             </tr></thead>
             <tbody>{shown.map((r, i) => (<Fragment key={r.id}>
               {(i === 0 || groups[shown[i - 1].id] !== groups[r.id]) && (
@@ -174,6 +183,12 @@ export default function Salaries() {
                   ) : hidden[r.id] && salaries[r.id] == null ? <span className="ml-1" title="Masqué par le super admin">🔒</span> : null}
                 </td>
                 <td><Badge status={r.account_status} /></td>
+                <td>{(r.status === "actif" || r.status === "inactif") && canManage(r) ? (
+                  <select className={`inp w-auto py-1 text-[12.5px] ${r.status === "actif" ? "text-ok" : "text-mut"}`} disabled={busy} value={r.status}
+                    onChange={(e) => setStatus(r, e.target.value)}>
+                    <option value="actif">Actif</option><option value="inactif">Inactif</option>
+                  </select>
+                ) : <span className="mut text-[12.5px]">{({ actif: "Actif", inactif: "Inactif", suspendu: "Suspendu", sorti: "Sorti" } as Record<string, string>)[r.status] ?? r.status}</span>}</td>
                 <td className="whitespace-nowrap text-right">
                   {canEdit && <button className="btn btn-sm" onClick={() => setEdit(r.id)}>Fiche</button>}
                   {can("salaire_base") && r.id !== me?.id && (isSuper || !hidden[r.id]) && <button className="btn btn-sm ml-1" onClick={() => setSalFor(r)}>Salaire</button>}
