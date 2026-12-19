@@ -10,7 +10,7 @@ import { dfr, dh, downloadCSV, fullName } from "@/lib/format";
 
 type Cred = { name: string; username?: string; temp_password?: string; error?: string };
 
-// Ordre de la liste : actifs en haut, puis bloqués, suspendus, puis sortis / inactifs (ordre du matricule conservé dans chaque groupe)
+// Ordre de la liste : actifs en haut, puis bloqués, suspendus, puis inactifs / sortis (ordre du matricule conservé dans chaque groupe)
 // Groupes : Direction, Back office, Agents, Entretien & logistique (profiles.groupe)
 const GROUPS: [string, string][] = [["direction", "Direction"], ["back_office", "Back office"], ["agents", "Agents"], ["extra", "Entretien & logistique"]];
 const groupRank = (g?: string) => { const i = GROUPS.findIndex(([k]) => k === g); return i < 0 ? GROUPS.length : i; };
@@ -29,6 +29,8 @@ export default function Salaries() {
   const [q, setQ] = useState("");
   const [fRole, setFRole] = useState("");
   const [fAcc, setFAcc] = useState("tous");
+  // Inactifs : restent dans le tableau ; filtre Tous / Non inactifs / Inactifs
+  const [fInact, setFInact] = useState("tous");
   // Sortis (date de sortie passée ou statut « sorti ») : masqués de la liste active, consultables en historique
   const [showOut, setShowOut] = useState(false);
   const [exits, setExits] = useState<Record<string, string>>({});
@@ -64,13 +66,14 @@ export default function Salaries() {
   useEffect(() => { load(); }, [load]);
 
   const today = new Date().toISOString().slice(0, 10);
-  const isOut = useCallback((r: Row) => hors[r.id] || r.status === "sorti" || r.status === "inactif" || (!!exits[r.id] && exits[r.id] < today), [exits, today, hors]);
+  const isOut = useCallback((r: Row) => hors[r.id] || r.status === "sorti" || (!!exits[r.id] && exits[r.id] < today), [exits, today, hors]);
   const horsCount = rows.filter((r) => hors[r.id]).length;
   const outCount = rows.filter((r) => isOut(r) && !hors[r.id]).length;
   const shown = useMemo(() => rows.filter((r) =>
     (showHors ? !!hors[r.id] : showOut ? isOut(r) && !hors[r.id] : !isOut(r)) && (fGroup === "tous" || groups[r.id] === fGroup) && (!q || `${r.first_name} ${r.last_name} ${r.username} ${r.matricule}`.toLowerCase().includes(q.toLowerCase())) &&
-    (!fRole || r.role_key === fRole) && (fAcc === "tous" || r.account_status === fAcc),
-  ).sort((a, b) => groupRank(groups[a.id]) - groupRank(groups[b.id]) || rank(a) - rank(b)), [rows, q, fRole, fAcc, showOut, showHors, hors, isOut, groups, fGroup]);
+    (!fRole || r.role_key === fRole) && (fAcc === "tous" || r.account_status === fAcc) &&
+    (fInact === "tous" || (fInact === "inactifs" ? r.status === "inactif" : r.status !== "inactif")),
+  ).sort((a, b) => groupRank(groups[a.id]) - groupRank(groups[b.id]) || rank(a) - rank(b)), [rows, q, fRole, fAcc, fInact, showOut, showHors, hors, isOut, groups, fGroup]);
   const groupCount = (g: string) => rows.filter((r) => !isOut(r) && groups[r.id] === g).length;
   const cols = canEdit ? 11 : 10;
   const roleColor = (k: string | null) => roles.find((r) => r.key === k)?.color ?? "#64748b";
@@ -112,7 +115,7 @@ export default function Salaries() {
 
   return (
     <Guard module="salaries">
-      <PageHead title="Salariés" sub={`${rows.length - outCount - horsCount} fiches actives · ${rows.filter((r) => r.account_status === "actif").length} avec accès · ${outCount} sorti(s)`}>
+      <PageHead title="Salariés" sub={`${rows.length - outCount - horsCount} fiches (dont ${rows.filter((r) => r.status === "inactif" && !isOut(r)).length} inactif(s)) · ${rows.filter((r) => r.account_status === "actif").length} avec accès · ${outCount} sorti(s)`}>
         <button className="btn" onClick={() => downloadCSV("salaries.csv", shown.map(({ id: _id, ...r }) => ({ ...r, salaire_base: salaries[_id] ?? (hidden[_id] ? "masqué" : "") })))}>Export CSV</button>
         {isSuper && <button className="btn" disabled={busy} title="Masquer le salaire de base des fiches affichées aux autres utilisateurs (RH, direction, managers)"
           onClick={() => confirm(`Masquer le salaire de base de ${shown.length} fiche(s) aux autres utilisateurs ?`) && hideSalaries(shown.map((r) => r.id), true)}>🔒 Masquer les salaires</button>}
@@ -128,6 +131,9 @@ export default function Salaries() {
           <option value="">Tous les rôles</option>{roles.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
         </select>
         <Tabs value={fAcc} onChange={setFAcc} tabs={[{ key: "tous", label: "Tous" }, { key: "sans_compte", label: "Sans accès" }, { key: "actif", label: "Accès actif" }, { key: "bloque", label: "Bloqués" }]} />
+        <select className="inp w-auto" value={fInact} onChange={(e) => setFInact(e.target.value)} title="Afficher ou non les salariés inactifs">
+          <option value="tous">Tous (avec inactifs)</option><option value="non_inactifs">Non inactifs</option><option value="inactifs">Inactifs seulement</option>
+        </select>
         <button className={`btn btn-sm ${showOut ? "border-pri text-pri-d" : ""}`} onClick={() => { setShowOut(!showOut); setShowHors(false); }}>
           {showOut ? "← Retour aux actifs" : `Historique des sortis (${outCount})`}</button>
         {(isSuper || canEdit) && horsCount > 0 && <button className={`btn btn-sm ${showHors ? "border-pri text-pri-d" : ""}`} title="Direction et comptes techniques : accès au site sans fiche salarié ni paie"
@@ -154,7 +160,7 @@ export default function Salaries() {
                 {canEdit && <td>{r.account_status === "sans_compte" && r.status === "actif" && (
                   <input type="checkbox" checked={sel.includes(r.id)} onChange={(e) => setSel(e.target.checked ? [...sel, r.id] : sel.filter((x) => x !== r.id))} />)}</td>}
                 <td className="mut">{r.matricule}</td>
-                <td className="font-medium">{fullName(r)}</td>
+                <td className="font-medium">{fullName(r)}{r.status === "inactif" && <span className="badge ml-1.5 bg-gray2-l text-mut">Inactif</span>}</td>
                 <td className="mut">@{r.username}</td>
                 <td><span className="badge" style={{ background: roleColor(r.role_key) + "1f", color: roleColor(r.role_key) }}>{r.role_label}</span></td>
                 <td>{r.section}</td>
