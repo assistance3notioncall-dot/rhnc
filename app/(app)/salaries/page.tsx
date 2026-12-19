@@ -29,8 +29,8 @@ export default function Salaries() {
   const [q, setQ] = useState("");
   const [fRole, setFRole] = useState("");
   const [fAcc, setFAcc] = useState("tous");
-  // Inactifs : restent dans le tableau ; filtre Tous / Actifs (non inactifs) / Inactifs
-  const [fInact, setFInact] = useState("tous");
+  // Filtre Actifs (non inactifs, par défaut) / Inactifs
+  const [fInact, setFInact] = useState("actifs");
   // Sortis (date de sortie passée ou statut « sorti ») : masqués de la liste active, consultables en historique
   const [showOut, setShowOut] = useState(false);
   const [exits, setExits] = useState<Record<string, string>>({});
@@ -72,7 +72,7 @@ export default function Salaries() {
   const shown = useMemo(() => rows.filter((r) =>
     (showHors ? !!hors[r.id] : showOut ? isOut(r) && !hors[r.id] : !isOut(r)) && (fGroup === "tous" || groups[r.id] === fGroup) && (!q || `${r.first_name} ${r.last_name} ${r.username} ${r.matricule}`.toLowerCase().includes(q.toLowerCase())) &&
     (!fRole || r.role_key === fRole) && (fAcc === "tous" || r.account_status === fAcc) &&
-    (fInact === "tous" || (fInact === "inactifs" ? r.status === "inactif" : r.status !== "inactif")),
+    (fInact === "inactifs" ? r.status === "inactif" : r.status !== "inactif"),
   ).sort((a, b) => groupRank(groups[a.id]) - groupRank(groups[b.id]) || rank(a) - rank(b)), [rows, q, fRole, fAcc, fInact, showOut, showHors, hors, isOut, groups, fGroup]);
   const groupCount = (g: string) => rows.filter((r) => !isOut(r) && groups[r.id] === g).length;
   const cols = canEdit ? 12 : 11;
@@ -141,7 +141,7 @@ export default function Salaries() {
         </select>
         <Tabs value={fAcc} onChange={setFAcc} tabs={[{ key: "tous", label: "Tous" }, { key: "sans_compte", label: "Sans accès" }, { key: "actif", label: "Accès actif" }, { key: "bloque", label: "Bloqués" }]} />
         <select className="inp w-auto" value={fInact} onChange={(e) => setFInact(e.target.value)} title="Afficher ou non les salariés inactifs">
-          <option value="tous">Tous</option><option value="actifs">Actifs</option><option value="inactifs">Inactifs</option>
+          <option value="actifs">Actifs</option><option value="inactifs">Inactifs</option>
         </select>
         <button className={`btn btn-sm ${showOut ? "border-pri text-pri-d" : ""}`} onClick={() => { setShowOut(!showOut); setShowHors(false); }}>
           {showOut ? "← Retour aux actifs" : `Historique des sortis (${outCount})`}</button>
